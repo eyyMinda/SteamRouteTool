@@ -95,23 +95,6 @@ public class PresetLogicTests
         Assert.Null(PresetLogic.Find([eu], "EU"));
     }
 
-    [Theory]
-    [InlineData(0, 0, "Nothing blocked")]
-    [InlineData(1, 0, "1 route blocked")]
-    [InlineData(12, 0, "12 routes blocked")]
-    [InlineData(0, 1, "1 relay blocked")]
-    [InlineData(12, 2, "12 routes and 2 relays blocked")]
-    public void Describe_CountsRoutesAndRelays(int routes, int relays, string expected)
-    {
-        GamePreset preset = new GamePreset
-        {
-            BlockedRoutes = Enumerable.Range(0, routes).Select(i => "r" + i).ToList(),
-            BlockedRelays = Enumerable.Range(0, relays).Select(i => "10.0.0." + i).ToList()
-        };
-
-        Assert.Equal(expected, PresetLogic.Describe(preset));
-    }
-
     [Fact]
     public void Capture_RemembersEveryRouteThatExisted()
     {

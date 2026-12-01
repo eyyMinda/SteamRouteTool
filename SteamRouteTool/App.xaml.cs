@@ -1,198 +1,106 @@
-using System.Diagnostics;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Input;
 using System.Windows.Threading;
-using SteamRouteTool.Localization;
 using SteamRouteTool.Services;
 using SteamRouteTool.ViewModels;
 
 namespace SteamRouteTool;
 
+public sealed record AppPages(DiagnosticsViewModel Diagnostics, ManagementViewModel Management);
+
 public partial class App : Application
 {
-    // Clickable controls show the hand cursor. Changing the default value (instead of replacing the theme's styles)
-    // keeps the Fluent look and survives switching between light and dark mode. Must run before any of them are created.
-    static App()
-    {
-        foreach (Type clickable in new[] { typeof(ButtonBase), typeof(ComboBox), typeof(ListBoxItem), typeof(DataGridColumnHeader) })
-        {
-            FrameworkElement.CursorProperty.OverrideMetadata(clickable, new FrameworkPropertyMetadata(Cursors.Hand));
-        }
-    }
+    const string Brand = "Dota 2 网络助手";
+    Mutex? mutex;
+    EventWaitHandle? showEvent;
+    RegisteredWaitHandle? showRegistration;
+    NotifyIcon? tray;
+    DiagnosticsViewModel? diagnostics;
+    ManagementViewModel? management;
+    DispatcherTimer? refreshTimer;
+    DispatcherTimer? processTimer;
+    HttpClient? http;
+    bool exiting;
 
-    // Named per signed-in user session; a second instance asks the first one to show its window, then exits.
-    const string InstanceName = @"Local\SteamRouteTool";
-    const string ShowEventName = @"Local\SteamRouteTool.Show";
-
-    // Held for the whole run; a field so it isn't collected (which would release it).
-    Mutex? instanceMutex;
-
-    protected override async void OnStartup(StartupEventArgs e)
+    protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        if (!TryBecomeTheOnlyInstance())
+        mutex = new Mutex(false, @"Local\Dota2RouteTool", out bool created);
+        showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Dota2RouteTool.Show");
+        if (!created) { showEvent.Set(); Shutdown(); return; }
+
+        try
         {
-            Shutdown();
+            DotaSettingsStore settingsStore = new();
+            SdrDatabase db = new(Path.Combine(DotaSettingsStore.DirectoryPath, "sdr.sqlite"));
+            http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("Dota2RouteTool/1.0");
+            SdrCatalog catalog = new(db, new SdrConfigClient(http));
+            management = new ManagementViewModel(catalog, settingsStore, settingsStore.Load());
+            diagnostics = new DiagnosticsViewModel(catalog, management);
+        }
+        catch (Exception ex) when (DiagnosticsViewModel.StorageError(ex))
+        {
+            MessageBox.Show($"无法打开本地配置 · {ex.Message}", Brand, MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(1);
             return;
         }
-        DispatcherUnhandledException += OnUnhandledException;
 
-        HttpClient httpClient = new HttpClient() { Timeout = TimeSpan.FromSeconds(15) };
-        // GitHub's API rejects requests without a User-Agent.
-        httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("SteamRouteTool/" + AppInfo.VersionText);
-
-        SettingsStore settingsStore = new SettingsStore(Path.Combine(SettingsStore.DefaultDirectory, "settings.json"));
-        AppSettings settings = settingsStore.Load();
-        Loc.Instance.SetLanguage(settings.Language);
-        AppTheme.Apply(settings.Theme);
-        AppTheme.FollowSystemChanges();
-
-        RoutesViewModel routes = new RoutesViewModel(new SdrConfigClient(httpClient), new FirewallService(), new PingService(),
-            new PingCache(PingCache.DefaultPath), settingsStore, settings);
-        UpdatesViewModel updates = new UpdatesViewModel(new UpdateChecker(httpClient), settingsStore, settings, InstallAndRestart);
-        SettingsViewModel settingsViewModel = new SettingsViewModel(settingsStore, settings, updates);
-        settingsViewModel.BlockNewRoutesChanged += routes.OnBlockNewRoutesChanged;
-        MainViewModel main = new MainViewModel(routes, settingsViewModel, new AboutViewModel(), updates);
-
-        MainWindow window = new MainWindow() { DataContext = main };
-        // Closing covers the close button and Alt+F4; SessionEnding covers signing out and shutting down.
-        // Being ended from Task Manager or crashing skips this; the next launch then re-applies the saved profile.
-        bool cleanedUp = false;
-        void CleanUp()
-        {
-            if (cleanedUp) { return; }
-            cleanedUp = true;
-            routes.SavePingCache();
-            if (settings.UnblockOnExit) { routes.RemoveRulesOnExit(); }
-        }
-        // With "close to tray", the close button (and Alt+F4) hides the window; the app really exits from the tray menu,
-        // when Windows signs out or shuts down, and when an update restarts it.
-        window.Closing += (sender, args) =>
-        {
-            if (settings.CloseToTray && !exiting && trayIcon != null)
-            {
-                args.Cancel = true;
-                trayIcon.HideToTray();
-                return;
-            }
-            CleanUp();
-        };
-        window.Activated += (sender, args) => _ = routes.CheckFirewallAsync();
-        SessionEnding += (sender, args) =>
-        {
-            exiting = true;
-            CleanUp();
-        };
-        cleanUp = CleanUp;
+        MainWindow window = new() { DataContext = new AppPages(diagnostics, management) };
         MainWindow = window;
-
-        // Exit from the tray menu also works while the window has never been shown.
-        TrayIcon tray = new TrayIcon(window, routes, settingsViewModel, settingsStore, settings, () => main.SelectedPage = main.Pages[2], () =>
+        tray = new NotifyIcon { Text = Brand, Visible = true };
+        void ShowWindow()
         {
-            exiting = true;
-            CleanUp();
-            Shutdown();
-        });
-        trayIcon = tray;
-
-        // Apply the chosen preset when a game starts (the app usually waits in the tray for this).
-        GameWatcher watcher = new GameWatcher();
-        watcher.GameStarted += game => Dispatcher.BeginInvoke(async () =>
+            window.Show();
+            window.WindowState = WindowState.Normal;
+            window.Activate();
+        }
+        tray.Click += ShowWindow;
+        tray.BalloonClick += ShowWindow;
+        tray.ContextMenuRequested += () => tray.ShowMenu(
+        [
+            new NotifyIcon.MenuItem("打开 Dota 2 网络助手", ShowWindow, IsDefault: true),
+            null,
+            new NotifyIcon.MenuItem("退出", () => { exiting = true; Shutdown(); })
+        ]);
+        window.Closing += (_, args) =>
         {
-            string? applied = await routes.ApplyPresetForStartedGameAsync(game);
-            if (applied != null && !window.IsVisible) { tray.ShowNotification(game.Name, applied); }
-        });
-        Exit += (sender, args) => watcher.Dispose();
-        Exit += (sender, args) => tray.Dispose();
-        ListenForShowRequests(tray);
-        // In the tray, a new version is announced with a notification; with the window open, the sidebar shows it.
-        updates.UpdateFound += release =>
-        {
-            if (!window.IsVisible) { tray.ShowNotification(Loc.T("Tray.UpdateTitle", release.Version.ToString(3)), Loc.T("Tray.UpdateText")); }
+            if (exiting) { return; }
+            args.Cancel = true;
+            window.Hide();
+            management.SaveDraft();
         };
-
-        // Started at sign-in: stay out of the way, in the tray or minimized on the taskbar.
-        if (e.Args.Contains(StartupTask.MinimizedArgument))
+        window.StateChanged += (_, _) =>
         {
-            if (settings.MinimizeToTray) { tray.HideToTray(); }
-            else
-            {
-                window.WindowState = WindowState.Minimized;
-                window.Show();
-            }
-        }
-        else { window.Show(); }
+            if (window.WindowState == WindowState.Minimized && !exiting) { window.Hide(); }
+        };
+        SessionEnding += (_, _) => { exiting = true; Shutdown(); };
+        showRegistration = ThreadPool.RegisterWaitForSingleObject(showEvent, (_, _) => Dispatcher.BeginInvoke(ShowWindow),
+            null, Timeout.Infinite, executeOnlyOnce: false);
 
-        updates.Start();
-        _ = settingsViewModel.LoadStartWithWindowsAsync();
-        await routes.InitializeAsync();
+        if (!e.Args.Contains("--minimized")) { ShowWindow(); }
+        refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        refreshTimer.Tick += async (_, _) => await diagnostics.RefreshDueAsync();
+        refreshTimer.Start();
+        processTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        processTimer.Tick += async (_, _) => await management.CheckGameAsync();
+        processTimer.Start();
+        _ = diagnostics.RefreshDueAsync();
+        if (window.IsVisible) { _ = diagnostics.MeasureIfStaleAsync(); }
+        _ = management.CheckGameAsync();
     }
 
-    // Set once the window exists: saves state and, with "unblock on exit", removes the rules.
-    Action? cleanUp;
-
-    // True once the app is really exiting, so "close to tray" doesn't stop it.
-    bool exiting;
-    TrayIcon? trayIcon;
-
-    // The verified new exe is put in place first, so a failure leaves this copy running as it was; then this copy closes
-    // like on exit and starts the new one (which only becomes the running instance once this one has let go).
-    void InstallAndRestart(string newExePath)
+    protected override void OnExit(ExitEventArgs e)
     {
-        Updater.Swap(newExePath);
         exiting = true;
-        cleanUp?.Invoke();
-        instanceMutex?.ReleaseMutex();
-        instanceMutex?.Dispose();
-        instanceMutex = null;
-        Process.Start(new ProcessStartInfo(Updater.ExePath!) { UseShellExecute = true });
-        Shutdown();
-    }
-
-    bool TryBecomeTheOnlyInstance()
-    {
-        bool createdNew;
-        try
-        {
-            instanceMutex = new Mutex(true, InstanceName, out createdNew);
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // Held by an instance running with other rights (e.g. elevated): that one is the running instance.
-            createdNew = false;
-        }
-        if (createdNew) { return true; }
-
-        try
-        {
-            // This process was just started by the user, so it may hand the foreground to the running instance.
-            AllowSetForegroundWindow(AnyProcess);
-            using EventWaitHandle show = EventWaitHandle.OpenExisting(ShowEventName);
-            show.Set();
-        }
-        catch (Exception ex) when (ex is WaitHandleCannotBeOpenedException || ex is UnauthorizedAccessException) { }
-        return false;
-    }
-
-    // Brings the window back when the app is started again while it's already running (e.g. hidden in the tray).
-    void ListenForShowRequests(TrayIcon tray)
-    {
-        EventWaitHandle show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
-        ThreadPool.RegisterWaitForSingleObject(show, (state, timedOut) => Dispatcher.BeginInvoke(tray.Restore), null, Timeout.Infinite, executeOnlyOnce: false);
-    }
-
-    const int AnyProcess = -1; // ASFW_ANY
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    static extern bool AllowSetForegroundWindow(int processId);
-
-    // Last resort: keep the app running and tell the user, instead of closing without a word.
-    void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
-    {
-        e.Handled = true;
-        MessageBox.Show(Loc.T("App.Error", e.Exception.Message, AppInfo.IssuesUrl),
-            "Steam Route Tool", MessageBoxButton.OK, MessageBoxImage.Error);
+        refreshTimer?.Stop();
+        processTimer?.Stop();
+        diagnostics?.Dispose();
+        management?.SaveDraft();
+        showRegistration?.Unregister(null);
+        showEvent?.Dispose();
+        tray?.Dispose();
+        http?.Dispose();
+        mutex?.Dispose();
+        base.OnExit(e);
     }
 }

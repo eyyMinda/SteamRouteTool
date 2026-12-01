@@ -33,7 +33,7 @@ public sealed class NotifyIcon : IDisposable
     {
         AllowDarkMenus();
         // A hidden top-level window (not message-only, so it receives TaskbarCreated) for the icon's mouse messages.
-        messageWindow = new HwndSource(new HwndSourceParameters("SteamRouteTool tray") { Width = 0, Height = 0, WindowStyle = 0 });
+        messageWindow = new HwndSource(new HwndSourceParameters("Dota2RouteTool tray") { Width = 0, Height = 0, WindowStyle = 0 });
         messageWindow.AddHook(WndProc);
         iconHandle = LoadAppIcon();
     }
@@ -222,7 +222,7 @@ public sealed class NotifyIcon : IDisposable
         string path = Environment.ProcessPath!;
         if (Path.GetFileNameWithoutExtension(path).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
         {
-            path = Path.Combine(AppContext.BaseDirectory, "SteamRouteTool.exe");
+            path = Path.Combine(AppContext.BaseDirectory, "Dota2RouteTool.exe");
         }
         IntPtr[] small = new IntPtr[1];
         return ExtractIconEx(path, 0, null, small, 1) > 0 ? small[0] : IntPtr.Zero;

@@ -1,8 +1,8 @@
-name: CI
+name: Windows CI
 
 on:
   push:
-    branches: [main, "release/**"]
+    branches: [main, "feat/**"]
   pull_request:
 
 jobs:
@@ -10,13 +10,13 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
-
-      - name: Build
-        run: dotnet build -c Release
-
-      - name: Test
-        run: dotnet test -c Release --no-build
+      - run: dotnet build -c Release
+      - run: dotnet test -c Release --no-build
+      - run: dotnet publish SteamRouteTool/SteamRouteTool.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o publish
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Dota2RouteTool-win-x64
+          path: publish/Dota2RouteTool.exe

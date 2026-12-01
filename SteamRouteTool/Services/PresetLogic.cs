@@ -1,4 +1,3 @@
-using SteamRouteTool.Localization;
 using SteamRouteTool.Models;
 
 namespace SteamRouteTool.Services;
@@ -69,16 +68,5 @@ public static class PresetLogic
     public static GamePreset? Find(IEnumerable<GamePreset> presets, string name)
     {
         return presets.FirstOrDefault(preset => preset.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-    }
-
-    /// <summary>"12 routes blocked", "12 routes and 2 relays blocked" or "Nothing blocked".</summary>
-    public static string Describe(GamePreset preset)
-    {
-        int routes = preset.BlockedRoutes.Count;
-        int relays = preset.BlockedRelays.Count;
-        if (routes == 0 && relays == 0) { return Loc.T("Presets.NothingBlocked"); }
-        if (relays == 0) { return Loc.Plural("Presets.RoutesBlocked", routes); }
-        if (routes == 0) { return Loc.Plural("Presets.RelaysBlocked", relays); }
-        return Loc.T("Presets.RoutesAndRelaysBlocked", routes, relays);
     }
 }

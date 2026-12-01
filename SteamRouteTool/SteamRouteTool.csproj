@@ -1,13 +1,14 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <RootNamespace>SteamRouteTool</RootNamespace>
-    <AssemblyName>SteamRouteTool</AssemblyName>
-    <ApplicationIcon>wifi.ico</ApplicationIcon>
+    <AssemblyName>Dota2RouteTool</AssemblyName>
+    <ApplicationIcon>DotaNetwork.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <EnableCompressionInSingleFile Condition="'$(PublishSingleFile)' == 'true'">true</EnableCompressionInSingleFile>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- WPF0001: Application.ThemeMode (the Windows 11 Fluent theme) is marked experimental. -->
@@ -16,35 +17,33 @@
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
   </ItemGroup>
 
   <ItemGroup>
-    <Resource Include="wifi.ico" />
-    <!-- Translations, loaded by Localization/Loc.cs as "SteamRouteTool.Strings.<code>.json". -->
-    <EmbeddedResource Include="Strings\*.json" LogicalName="SteamRouteTool.Strings.%(Filename).json" WithCulture="false" />
+    <Resource Include="DotaNetwork.ico" />
+    <Resource Include="DotaNetwork.png" />
+    <EmbeddedResource Include="Data\*.json" LogicalName="Dota2RouteTool.Data.%(Filename).json" />
     <InternalsVisibleTo Include="SteamRouteTool.Tests" />
-    <!-- Lets the updater download the same kind of exe: the self-contained one or the small one that needs .NET. -->
-    <AssemblyMetadata Include="SelfContained" Value="$(SelfContained)" />
     <!-- WPF leaves these out of the implicit usings (System.IO.Path clashes with System.Windows.Shapes.Path, which isn't used here). -->
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />
   </ItemGroup>
 
   <PropertyGroup>
-    <Version>2.2.1</Version>
-    <Product>Steam Route Tool</Product>
-    <AssemblyTitle>Choose which Valve relay locations your games can connect to</AssemblyTitle>
-    <Company>eyyMinda</Company>
-    <Authors>eyyMinda</Authors>
+    <Version>1.0.0</Version>
+    <Product>Dota 2 网络助手</Product>
+    <AssemblyTitle>Dota 2 网络助手</AssemblyTitle>
+    <Company>zyk1172</Company>
+    <Authors>zyk1172;eyyMinda;Froody</Authors>
     <Copyright>Copyright © 2026 eyyMinda</Copyright>
     <!-- Keep the version shown in the app as the plain version, without a +commit suffix. -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
-  <!-- Download size. The app has its own translations (Strings/), so .NET's translated framework messages aren't
-       needed (about 3.4 MB). Trimming would save more, but WPF doesn't support it. -->
+  <!-- Ship the framework messages used on Chinese and English Windows installs. -->
   <PropertyGroup>
-    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <SatelliteResourceLanguages>zh-Hans;en</SatelliteResourceLanguages>
   </PropertyGroup>
 
 </Project>
